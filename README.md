@@ -92,6 +92,8 @@ Tham số chọn theo quy tắc `min(Sharpe Training, Sharpe Validation)`:
 | `Buy & Hold (ACB)` | **`+192.38%`** | `-20.68%` | **`+25.68%`** | `-13.52%` |
 
 - **Đối chứng 5 mã (`ACB, FPT, VNM, HPG, SSI` — Testing 2023):** `Buy & Hold` thắng lợi nhuận ở **`5/5` mã** (TB `+36.13%` vs BB tối ưu `+7.34%` vs BB mặc định `+3.74%`), nhưng **BB tối ưu giảm Max Drawdown ở `5/5` mã** và vượt `BB(20, 2)` ở **`4/5` mã**.
+- **Tác dụng riêng của ADX trên `ACB`** (so với chính `BB(18, 1.25)` không lọc): năm 2022 Max Drawdown giảm từ `-28.99%` còn `-16.93%`, đổi lại lợi nhuận từ `-1.42%` xuống `-2.95%`; năm 2023 không đổi (`+19.04%`).
+- **Nguồn tham số đơn mã:** với cấu hình mặc định, 5 mã trên dùng tham số của notebook (Hyperopt 100 lượt). Khi đổi phí, vốn, kỳ thời gian hoặc dữ liệu, app tự quét đủ `234` tổ hợp nên tham số có thể khác.
 
 ---
 

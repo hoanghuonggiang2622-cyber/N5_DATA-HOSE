@@ -203,6 +203,15 @@ FEE_LIST = [0.0, 0.001, 0.0015, 0.0025, 0.004, 0.005]
 # Bộ tham số đã được tối ưu trong notebook (dùng để mở app tức thì; có nút chạy lại trực tiếp)
 NOTEBOOK_BBADX_PORT = {"bb_window": 20, "bb_std": 1.0, "adx_threshold": 45, "w_bb": 1.0}
 NOTEBOOK_RSIMACD_PORT = {"rsi_period": 14, "macd": (12, 26, 9), "w_rsi": 0.5}
+# Đơn mã: tham số notebook chọn bằng Hyperopt 100 lượt + Validation (Bước 9–11 và 13)
+NOTEBOOK_BB_SINGLE = {
+    "ACB": {"bb_window": 24, "bb_std": 1.25},
+    "FPT": {"bb_window": 20, "bb_std": 1.75},
+    "VNM": {"bb_window": 10, "bb_std": 1.5},
+    "HPG": {"bb_window": 14, "bb_std": 2.0},
+    "SSI": {"bb_window": 16, "bb_std": 1.5},
+}
+NOTEBOOK_BBADX_SINGLE = {"ACB": {"bb_window": 18, "bb_std": 1.25}}
 NOTEBOOK_WFO_CFGS = [
     (
         ("2022-01-01", "2022-07-01", "2022-12-31"),
@@ -936,6 +945,7 @@ def backtest_single_stock(
             cash += proceeds
             shares = 0
             pending_order = 0
+            in_pos_bars += 1  # Backtesting.py tính cả phiên bán vào Exposure
 
         # 2. Đánh dấu cuối phiên tại Close[i]
         if shares > 0:
@@ -949,9 +959,9 @@ def backtest_single_stock(
             elif signals[i] == -1.0 and shares > 0:
                 pending_order = -1
 
-    # 4. Đóng vị thế mở cuối kỳ tại Close[-1]
+    # 4. Đóng vị thế mở cuối kỳ tại Open[-1] (như finalize_trades của Backtesting.py)
     if shares > 0:
-        xp = closes[-1]
+        xp = opens[-1]
         proceeds = shares * xp * (1.0 - commission)
         cost = shares * entry_price * (1.0 + commission)
         pnl = proceeds - cost
@@ -1302,13 +1312,16 @@ def run_multi_ticker_benchmark(
     test_period: tuple[str, str],
     cash_init: float,
     commission: float,
+    use_notebook_params: bool,
     _panel: dict[str, pd.DataFrame],
 ) -> pd.DataFrame:
     rows = []
     for tk in tickers:
         dft = _panel[tk]
-        opt_t = single_full_grid_and_select(tk, dft, train_period, valid_period, cash_init, commission, min_trades_train=6)
-        fp = opt_t["final_params"]
+        if use_notebook_params and tk in NOTEBOOK_BB_SINGLE:
+            fp = NOTEBOOK_BB_SINGLE[tk]
+        else:
+            fp = single_full_grid_and_select(tk, dft, train_period, valid_period, cash_init, commission, min_trades_train=6)["final_params"]
         r_opt = run_single_on_period(dft, fp, *test_period, cash_init, commission, strat="BB")
         r_def = run_single_on_period(dft, {"bb_window": 20, "bb_std": 2.0}, *test_period, cash_init, commission, strat="BB")
         rows.append({
@@ -1557,6 +1570,12 @@ try:
 except Exception as e:
     st.error(f"Không thể nạp hoặc xử lý dữ liệu: {e}")
     st.stop()
+
+# Cấu hình đúng như notebook → dùng tham số đơn mã của notebook; đổi cấu hình → app tự quét lưới 234 tổ hợp
+is_notebook_cfg = (
+    uploaded is None and use_adjusted_price and cash_init == 1_000_000 and abs(commission - 0.0015) < 1e-9
+    and PERIODS == {"Training": DEFAULT_TRAIN, "Validation": DEFAULT_VALID, "Testing": DEFAULT_TEST}
+)
 
 cfg_bb_active = st.session_state["cfg_bb_port"]
 cfg_rm_active = st.session_state["cfg_rm_port"]
@@ -2137,9 +2156,21 @@ with tab_single:
         cash_init, commission, min_trades_train=int(min_tr_train),
     )
     best_tr_p = opt_res["best_train"]
-    final_p = opt_res["final_params"]
-    final_adx_p = {**final_p, "adx_threshold": adx_thr_single}
+    grid_p = opt_res["final_params"]
+    use_nb = is_notebook_cfg and int(min_tr_train) == 6
+    final_p = NOTEBOOK_BB_SINGLE.get(sel_ticker, grid_p) if use_nb else grid_p
+    adx_base_p = NOTEBOOK_BBADX_SINGLE.get(sel_ticker, final_p) if use_nb else final_p
+    final_adx_p = {**adx_base_p, "adx_threshold": adx_thr_single}
+    adx_label = f"BB + ADX ({adx_base_p['bb_window']}, {adx_base_p['bb_std']:g}, ADX≥{adx_thr_single})"
     def_p = {"bb_window": 20, "bb_std": 2.0}
+    src_note = opt_res["note"]
+    if use_nb and sel_ticker in NOTEBOOK_BB_SINGLE:
+        src_note = (
+            f"Đang dùng tham số của notebook (Hyperopt 100 lượt, kiểm tra lại trên Validation). "
+            f"Quét đủ 234 tổ hợp trên app chọn BB({grid_p['bb_window']}, {grid_p['bb_std']:g})."
+        )
+    if use_nb and sel_ticker == "ACB":
+        src_note += " Tương quan hạng trong notebook là 0.018 vì tính trên top-10 của 100 lượt Hyperopt."
 
     st.markdown(
         f"""
@@ -2147,8 +2178,8 @@ with tab_single:
             <b>Mã {sel_ticker} – Kết quả Full Grid Search (234/234 tổ hợp trên Training):</b>
             Tốt nhất Training = <b>BB({best_tr_p['bb_window']}, {best_tr_p['bb_std']:g})</b> &nbsp;|&nbsp;
             Chọn qua Validation (chống spike) = <b>BB({final_p['bb_window']}, {final_p['bb_std']:g})</b> &nbsp;|&nbsp;
-            Tương quan hạng Spearman Train↔Valid = <b>{fmt_num(opt_res['rank_corr'], 3)}</b>.<br>
-            <span class="small-note">{opt_res['note']}</span>
+            Tương quan hạng Spearman Train↔Valid (top-10 của lưới 234) = <b>{fmt_num(opt_res['rank_corr'], 3)}</b>.<br>
+            <span class="small-note">{src_note}</span>
         </div>
         """,
         unsafe_allow_html=True,
@@ -2167,7 +2198,7 @@ with tab_single:
         for lbl, m in (
             ("BB chuẩn (20, 2)", r_def["metrics"]),
             (f"BB tối ưu ({final_p['bb_window']}, {final_p['bb_std']:g})", r_opt["metrics"]),
-            (f"BB + ADX ({final_p['bb_window']}, {final_p['bb_std']:g}, ADX≥{adx_thr_single})", r_adx["metrics"]),
+            (adx_label, r_adx["metrics"]),
             (f"Buy & Hold ({sel_ticker})", r_opt["bh_metrics"]),
         ):
             s_rows.append({
@@ -2189,7 +2220,7 @@ with tab_single:
 
     strat_on_chart = st.radio(
         "Chiến lược hiển thị trên biểu đồ giá:",
-        [f"BB tối ưu ({final_p['bb_window']}, {final_p['bb_std']:g})", f"BB + ADX (ngưỡng {adx_thr_single})", "BB chuẩn (20, 2)"],
+        [f"BB tối ưu ({final_p['bb_window']}, {final_p['bb_std']:g})", adx_label, "BB chuẩn (20, 2)"],
         horizontal=True,
     )
     if "ADX" in strat_on_chart:
@@ -2242,8 +2273,22 @@ with tab_single:
     st.markdown(f"**Bảng so sánh hiệu quả đơn mã `{sel_ticker}` qua 3 kỳ**")
     st.dataframe(single_sum_df.style.format({
         "Total Return [%]": "{:+.2f}", "Sharpe": "{:.3f}", "MaxDD [%]": "{:.2f}",
-        "# Trades": "{:.0f}", "Win Rate [%]": "{:.1f}", "Exposure [%]": "{:.1f}",
+        "# Trades": "{:.0f}", "Win Rate [%]": "{:.1f}", "Exposure [%]": "{:.2f}",
     }, na_rep="—"), width="stretch", hide_index=True)
+
+    # Tác dụng riêng của ADX: so với chính cặp tham số BB đó khi không lọc
+    adx_parts = []
+    for pname in ("Validation", "Testing"):
+        m0 = run_single_on_period(df_tk, adx_base_p, *PERIODS[pname], cash_init, commission, strat="BB")["metrics"]
+        m1 = single_runs[(pname, "BB + ADX")]["metrics"]
+        adx_parts.append(
+            f"**{pname}**: lợi nhuận {fmt_pct(m0['Total Return [%]'])} → {fmt_pct(m1['Total Return [%]'])}, "
+            f"MaxDD {fmt_pct(m0['Max. Drawdown [%]'])} → {fmt_pct(m1['Max. Drawdown [%]'])}"
+        )
+    st.caption(
+        f"🔎 Tác dụng riêng của bộ lọc ADX, so với BB({adx_base_p['bb_window']}, {adx_base_p['bb_std']:g}) không lọc: "
+        + "; ".join(adx_parts) + "."
+    )
 
     # Heatmap 234 tổ hợp + Bảng Top 10 Validation
     hm1, hm2 = st.columns([1.35, 1.0])
@@ -2361,6 +2406,7 @@ with tab_bench:
             test_period=PERIODS["Testing"],
             cash_init=cash_init,
             commission=commission,
+            use_notebook_params=is_notebook_cfg,
             _panel=panel,
         )
         mb1, mb2 = st.columns(2)
@@ -2398,8 +2444,10 @@ with tab_bench:
         n_dd_win = int((mt_df["BB tối ưu MaxDD [%]"] > mt_df["B&H MaxDD [%]"]).sum())
         st.caption(
             f"📌 **Nhận xét:** Trong kỳ Testing, **Buy & Hold thắng lợi nhuận {n_bh_win}/{n_m} mã** "
-            f"(TB B&H {mt_df['B&H Return [%]'].mean():+.2f}% vs BB tối ưu {mt_df['BB tối ưu Return [%]'].mean():+.2f}%), "
+            f"(TB B&H {mt_df['B&H Return [%]'].mean():+.2f}% vs BB tối ưu {mt_df['BB tối ưu Return [%]'].mean():+.2f}% "
+            f"vs BB(20, 2) {mt_df['BB (20/2) Return [%]'].mean():+.2f}%), "
             f"nhưng **BB tối ưu giảm Max Drawdown ở {n_dd_win}/{n_m} mã**."
+            + (" Tham số của ACB, FPT, VNM, HPG, SSI lấy từ notebook; mã khác do app quét lưới 234 tổ hợp." if is_notebook_cfg else "")
         )
 
     st.divider()
