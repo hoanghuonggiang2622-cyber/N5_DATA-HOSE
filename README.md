@@ -32,11 +32,11 @@ Repository này chứa mã nguồn ứng dụng **Streamlit** phục vụ **trì
 
 | Tab | Tên phân khu | Chức năng chính |
 | :---: | :--- | :--- |
-| **1** | **📊 Tổng quan & Kết luận** | Thẻ KPI ngoài mẫu (`Testing 2023`), biểu đồ `Equity Curve` & `Drawdown` tương tác, sơ đồ pipeline, hộp tóm tắt công thức thuyết trình, bảng tổng hợp 3 kỳ và nút **xuất báo cáo Excel (`.xlsx`)**. |
-| **2** | **💼 Tối ưu Danh mục Top N** | Tùy chỉnh trực tiếp `bb_window`, `bb_std`, `adx_threshold`, `w_bb`, `Top N`, trần tỷ trọng, cửa sổ ước lượng & lọc thanh khoản; chạy **Full Grid Search trực tiếp**; xem cơ cấu tỷ trọng, vòng quay vốn và **soi điểm xếp hạng từng cổ phiếu** tại từng ngày tái cân bằng. |
-| **3** | **🔄 Walk-Forward & Kiểm định** | Hiển thị tức thì **Walk-Forward 3 folds (18 tháng ngoài mẫu: `07/2022–12/2023`)**, hỗ trợ quét lại Grid Search 3 folds từ đầu; phân tích **độ nhạy phí giao dịch** (`0% → 0.5%`) và nút chạy **Kiểm thử chống nhìn tương lai (Causality Test)**. |
-| **4** | **📈 Phân tích Đơn mã** | Phân tích toàn bộ **99 mã HOSE** (mặc định `ACB`): biểu đồ nến + dải Bollinger + `ADX(14) / +DI / −DI` + điểm khớp lệnh, **Full Grid Search `234/234` tổ hợp** kèm Heatmap, bảng Top 10 qua Validation (chống spike), **Heatmap độ nhạy `5×5`** và **Walk-Forward 6 folds**. |
-| **5** | **🏆 Đối chứng Đa mã & Dữ liệu** | So sánh chéo đa mã (`ACB, FPT, VNM, HPG, SSI` hoặc tùy chọn) trên `Testing 2023`, bảng kiểm toán dữ liệu gốc, biểu đồ `VNINDEX` chia 3 kỳ và trình xem mẫu dữ liệu đã làm sạch. |
+| **1** | **🧭 Chiến lược** | Chiến lược trong 5 bước, sơ đồ từ 99 mã đến danh mục, quy tắc mua/giữ/bán, ba kiểu giá đi trong dải Bollinger, so sánh ngưỡng ADX `20/25/35/45/55/tắt` và công thức chi tiết. |
+| **2** | **🔬 Phân bổ vốn** | Soi từng tháng trong 44 tháng: phễu lọc 99 mã, mã giữ/mua/chốt lời/bị ADX chặn hoặc ép bán, **đường biên hiệu quả Markowitz**, đồ thị từng mã quanh ngày tín hiệu; cơ cấu cổ phiếu và tiền mặt, vòng quay vốn so với RSI+MACD. |
+| **3** | **📊 Hiệu quả** | `Equity Curve` & `Drawdown`, bản đồ rủi ro và lợi suất, bảng **Beta, Sharpe, Treynor, Alpha Jensen (p-value), Information Ratio**, bảng tổng hợp 3 kỳ, xuất Excel; chỉnh tham số và chạy **Full Grid Search**. |
+| **4** | **📈 Từng cổ phiếu** | 99 mã HOSE (mặc định `ACB`): nến + Bollinger + ADX, tô đỏ vùng giảm mạnh và đánh dấu lệnh mua bị ADX chặn; lưới `234` tổ hợp, độ nhạy `5×5`, Walk-Forward 6 folds; đối chứng nhiều mã. |
+| **5** | **🛡️ Kiểm định & Hạn chế** | Walk-Forward 18 tháng (`07/2022–12/2023`), độ nhạy phí `0% → 0.5%`, kiểm thử chống nhìn tương lai, hạn chế của mô hình và kiểm toán dữ liệu. |
 
 ---
 
@@ -82,6 +82,27 @@ Tham số chọn theo quy tắc `min(Sharpe Training, Sharpe Validation)`:
 
 > Danh mục **BB+ADX** vượt **VNINDEX** ở cả `Testing 2023` (`+21.66%` vs `+7.92%`) lẫn `Walk-Forward 18 tháng` (`+1.03%` vs `-10.32%`, thắng `2/3` giai đoạn) và có vòng quay vốn thấp hơn gần **40%** so với `RSI+MACD` (`93.07%` vs `156.45%/tháng`).
 
+**Chỉ tiêu theo rủi ro (CAPM, so với VNINDEX, `rf = 0%`) – BB+ADX Min Variance:**
+
+| Kỳ | Beta | Treynor | Alpha Jensen (%/năm) | p-value |
+| :--- | :---: | :---: | :---: | :---: |
+| Training | `0.93` | `0.737` | `+24.53` | `0.070` |
+| Validation | `0.88` | `-0.046` | `+28.40` | `0.112` |
+| Testing | `1.30` | `0.181` | `+6.47` | `0.679` |
+| Walk-Forward 18 tháng | `0.93` | `0.036` | `+5.07` | `0.645` |
+
+Alpha dương nhưng chưa kỳ nào đạt mức ý nghĩa 5%, nên chưa đủ cơ sở để bác bỏ thị trường hiệu quả dạng yếu.
+
+**Vì sao dùng ngưỡng ADX 45 thay vì 25 như sách:**
+
+| Ngưỡng ADX | Lượt chặn mua / ép bán | Training | Validation | Testing |
+| :---: | :---: | :---: | :---: | :---: |
+| `25` | 215 / 39 | `+72.19%` | `-44.38%` | `+20.23%` |
+| **`45`** | 30 / 4 | `+211.53%` | **`-7.57%`** | `+21.66%` |
+| Tắt ADX | 0 / 0 | `+235.95%` | `-31.67%` | `+13.19%` |
+
+Ngưỡng 45 được chọn bằng chính Training và Validation, nên hai kỳ này đẹp hơn thực tế.
+
 ### 2. Phân tích đơn mã `ACB` & Đối chứng đa mã
 
 | Chiến lược (Đơn mã `ACB`) | Training (`2020–2021`) | Validation (`2022`) | Testing (`2023`) | Testing MaxDD |
@@ -111,7 +132,9 @@ Tham số chọn theo quy tắc `min(Sharpe Training, Sharpe Validation)`:
 4. **Phân bổ tỷ trọng Minimum Variance:**
    $$\min_{w} \; w^\top \Sigma_{\text{LW}} w \quad \text{s.t.} \quad \sum_i w_i = \min(1, N \cdot w_{\max}), \quad 0 \le w_i \le 0.30$$
    với $\Sigma_{\text{LW}}$ là ma trận hiệp phương sai thu nhỏ **Ledoit–Wolf** ước lượng trên 60 phiên gần nhất, giải bằng **SLSQP**.
-5. **Kiểm định độ tin cậy:**
+5. **Chỉ tiêu theo rủi ro (hồi quy CAPM theo ngày):**
+   $$R_p - R_f = \alpha + \beta (R_m - R_f) + \varepsilon, \quad \text{Sharpe} = \frac{R_p - R_f}{\sigma_p}, \quad \text{Treynor} = \frac{R_p - R_f}{\beta_p}$$
+6. **Kiểm định độ tin cậy:**
    - Chừa **60 phiên đầu năm 2020** làm warm-up chung tránh *warm-up alignment bias*.
    - Có sẵn nút **Causality / Look-Ahead Test** làm nhiễu toàn bộ dữ liệu sau ngày cắt và kiểm chứng quyết định trước ngày cắt không đổi.
    - Đã đối chiếu khớp **100%** các chỉ tiêu đơn mã (`Backtesting.py 0.6.6`) và danh mục Top 5 với notebook gốc.
@@ -160,7 +183,7 @@ streamlit run app.py
 - Chưa mô phỏng **lô giao dịch 100 cổ phiếu**, chu kỳ thanh toán **T+2.5**, biên độ **trần/sàn** và trượt giá (*slippage*).
 - Danh sách 99 mã có thể tồn tại **survivorship bias** (thiếu các mã đã hủy niêm yết trong giai đoạn 2020–2023).
 - `VNINDEX` là chỉ số tham chiếu, không thể mua trực tiếp như một cổ phiếu.
-- Thuế bán chứng khoán `0.1%` chưa tách riêng khỏi phí giao dịch; `RF_ANNUAL = 0%` để đồng bộ với bài mẫu.
+- Thuế bán chứng khoán `0.1%` chưa tách riêng khỏi phí giao dịch; `Rf` mặc định `0%` để đồng bộ với bài mẫu, chỉnh được ở thanh bên.
 - Khi nối chuỗi Walk-Forward, mỗi giai đoạn bắt đầu từ tiền mặt nên chưa tính chi phí bán lại toàn bộ danh mục tại điểm nối.
 - Ứng dụng chỉ phục vụ mục đích **học tập & nghiên cứu khoa học**, không phải khuyến nghị đầu tư tài chính.
 
